@@ -224,6 +224,41 @@ describe('resolveCloudflareChallenge', () => {
     expect(winInstances).toHaveLength(0);
   });
 
+  it('suppresses repeat automatic solves for an origin that just failed', async () => {
+    // Feed discovery probes a site many times in sequence; without a
+    // cooldown each probe re-ran the window attempts. The second call
+    // must fail fast: no new window, not even a new probe fetch.
+    queueNetResponses(CHALLENGE);
+
+    const winPromise = resolveCloudflareChallenge('https://example.com/feed');
+    const win = await firstWindow();
+    win.titleQueue = ['Just a moment...'];
+    expect(await winPromise).toBe(false);
+    expect(winInstances).toHaveLength(1);
+
+    const fetchesAfterFailure = net.fetch.mock.calls.length;
+    expect(await resolveCloudflareChallenge('https://example.com/other-page')).toBe(false);
+    expect(winInstances).toHaveLength(1);
+    expect(net.fetch.mock.calls.length).toBe(fetchesAfterFailure);
+  });
+
+  it('still honours an explicit interactive solve during the failure cooldown', async () => {
+    queueNetResponses(CHALLENGE);
+
+    const winPromise = resolveCloudflareChallenge('https://example.com/feed');
+    const win = await firstWindow();
+    win.titleQueue = ['Just a moment...'];
+    expect(await winPromise).toBe(false);
+    expect(winInstances).toHaveLength(1);
+
+    // The user-facing "Try Again" path passes interactive: true and
+    // must not be suppressed by the automatic-solve cooldown.
+    const retryPromise = resolveCloudflareChallenge('https://example.com/feed', { interactive: true });
+    await vi.waitFor(() => expect(winInstances).toHaveLength(2));
+    winInstances[1].titleQueue = ['Just a moment...'];
+    expect(await retryPromise).toBe(false);
+  });
+
   it('shares one solve job between concurrent calls for the same origin', async () => {
     queueNetResponses(CHALLENGE, NORMAL);
     const winPromise = resolveCloudflareChallenge('https://example.com/feed');

@@ -165,6 +165,24 @@ async function settleUntilClear(url) {
  */
 const inFlightSolves = new Map();
 
+/**
+ * How long a failed automatic solve suppresses further automatic
+ * solves for the same origin.
+ *
+ * Feed discovery probes dozens of guessed URLs (common feed paths,
+ * subdomain variations) and a refresh-all touches every feed; without
+ * this, each sequential probe against an origin whose challenge
+ * cannot be solved re-runs the full window-attempts budget, so
+ * subscribing to one site could burn minutes opening windows on
+ * pages that are never going to clear. Explicit interactive solves
+ * (the "Try Again" path) ignore the cooldown, and a successful solve
+ * clears the failure record.
+ */
+const SOLVE_FAILURE_COOLDOWN_MS = 60000;
+
+// Origin -> timestamp (ms) of the last failed automatic solve.
+const lastFailedSolveAt = new Map();
+
 export function resolveCloudflareChallenge(url, { interactive = false } = {}) {
   let origin = url;
   try {
@@ -177,20 +195,36 @@ export function resolveCloudflareChallenge(url, { interactive = false } = {}) {
     return inFlightSolves.get(origin);
   }
 
-  const job = resolveCloudflareChallengeUncached(url, interactive).finally(() => {
-    inFlightSolves.delete(origin);
-  });
+  const lastFailedAt = lastFailedSolveAt.get(origin);
+  if (!interactive && lastFailedAt && Date.now() - lastFailedAt < SOLVE_FAILURE_COOLDOWN_MS) {
+    return Promise.resolve(false);
+  }
+
+  const job = resolveCloudflareChallengeUncached(url, interactive)
+    .then((cleared) => {
+      if (cleared) {
+        lastFailedSolveAt.delete(origin);
+      } else {
+        lastFailedSolveAt.set(origin, Date.now());
+      }
+      return cleared;
+    })
+    .finally(() => {
+      inFlightSolves.delete(origin);
+    });
   inFlightSolves.set(origin, job);
   return job;
 }
 
 /**
- * Clear the in-flight solve table (test isolation helper).
+ * Clear the in-flight solve and failure-cooldown tables (test
+ * isolation helper).
  *
  * @returns {void}
  */
 export function __resetInFlightSolvesForTests() {
   inFlightSolves.clear();
+  lastFailedSolveAt.clear();
 }
 
 /**

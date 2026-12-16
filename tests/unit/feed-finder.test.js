@@ -112,6 +112,46 @@ describe('feed-finder', () => {
     expect(feeds[0].title).toBe('Tom & Jerry » Feed');
   });
 
+  it('discovers the feed of a Cloudflare-fronted WordPress homepage (wildhunt.org)', async () => {
+    // Regression shape: the legitimate homepage carries Cloudflare's
+    // JS-detection script and advertises its feed at /feed in both a
+    // <link> tag and a header anchor. Discovery must return /feed.
+    const html = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>The Wild Hunt - Modern Pagan News &amp; Perspectives</title>
+          <link rel="alternate" type="application/rss+xml" title="The Wild Hunt &raquo; Feed" href="https://wildhunt.org/feed" />
+          <link rel="alternate" type="application/rss+xml" title="The Wild Hunt &raquo; Comments Feed" href="https://wildhunt.org/comments/feed" />
+          <script>var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6a95f4dab5929ab';</script>
+        </head>
+        <body><a href="https://wildhunt.org/feed" title="Link to RSS Feed">RSS</a></body>
+      </html>
+    `;
+    const rss = `
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0"><channel>
+        <title>The Wild Hunt</title>
+        <link>https://wildhunt.org/</link>
+        <description>Modern Pagan News</description>
+      </channel></rss>
+    `;
+
+    fetch.mockImplementation(async (url) => {
+      if (url === 'https://wildhunt.org/') return mockFetchResponse(html);
+      if (url === 'https://wildhunt.org/feed' || url === 'https://wildhunt.org/comments/feed') {
+        return mockFetchResponse(rss, 'application/rss+xml');
+      }
+      return mockNotFound();
+    });
+
+    const { findFeeds } = await importFeedFinder();
+    const feeds = await findFeeds('https://wildhunt.org/');
+
+    expect(feeds.length).toBeGreaterThan(0);
+    expect(feeds[0].url).toBe('https://wildhunt.org/feed');
+  });
+
   it('discovers Bluesky profile RSS feeds', async () => {
     const profileHtml = `
       <!DOCTYPE html>

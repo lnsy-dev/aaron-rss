@@ -13,15 +13,38 @@
  */
 
 /**
- * Text markers unique to Cloudflare's challenge interstitials.
+ * Text markers unique to Cloudflare's managed-challenge interstitials.
  *
- * `/cdn-cgi/challenge-platform/` appears in every managed-challenge
- * page's script src, and `cf-challenge` in its response headers/JS
- * payload. Checking the body (not just the status) keeps ordinary
+ * `/cdn-cgi/challenge-platform/h/` is the interstitial's orchestrate
+ * script (`.../h/b/orchestrate/chl_page/...`), and `cf-challenge` /
+ * `_cf_chl_opt` are tokens that only appear in challenge-page
+ * headers/JS. Checking the body (not just the status) keeps ordinary
  * 403/503 responses — domain-parked pages, failed origin servers,
  * permission errors — from being mistaken for challenges.
+ *
+ * Deliberately NOT the bare `/cdn-cgi/challenge-platform/` prefix:
+ * Cloudflare injects `/cdn-cgi/challenge-platform/scripts/jsd/main.js`
+ * (its JS-detection loader) into every legitimate page on
+ * Bot-Management-protected sites — e.g. wildhunt.org's real homepage
+ * carries it while returning a normal 200 page. Matching the prefix
+ * flagged those successful pages as challenges; the solver then
+ * opened windows on the site repeatedly, its settle probe kept
+ * seeing the "marker" on the solved page, and feed discovery burned
+ * minutes per probe without ever creating the subscription.
  */
-const CHALLENGE_BODY_MARKERS = ['/cdn-cgi/challenge-platform/', 'cf-challenge'];
+const CHALLENGE_BODY_MARKERS = [
+  '/cdn-cgi/challenge-platform/h/',
+  'cf-challenge',
+  '_cf_chl_opt',
+];
+
+/**
+ * The interstitial's document title ("Just a moment..."), matched
+ * only as a bare `<title>` so an article that merely mentions the
+ * phrase in its own title ("Just a moment...: our take | Site") is
+ * not mistaken for a challenge page.
+ */
+const CHALLENGE_TITLE_PATTERN = /<title[^>]*>\s*just a moment\.\.\.\s*<\/title>/i;
 
 /**
  * Detect Cloudflare's managed challenge / "Just a moment..." page.
@@ -54,7 +77,11 @@ export function isCloudflareChallenge(response) {
   }
 
   if (status === 403 || status === 503 || status === 200) {
-    return text !== '' && CHALLENGE_BODY_MARKERS.some((marker) => text.includes(marker));
+    return (
+      text !== '' &&
+      (CHALLENGE_BODY_MARKERS.some((marker) => text.includes(marker)) ||
+        CHALLENGE_TITLE_PATTERN.test(text))
+    );
   }
 
   return false;

@@ -97,13 +97,76 @@ async function bridgeFetchWithChallengeRetry(url, bridgeMethod, { clearChallenge
   let response = await electron[bridgeMethod](url, { clearChallenges });
 
   if (clearChallenges && isCloudflareChallenge(response) && typeof electron.resolveFeedChallenge === 'function') {
-    const { cleared } = await electron.resolveFeedChallenge(url).catch(() => ({ cleared: false }));
+    const { cleared } = await resolveChallengeOnce(electron, url);
     if (cleared) {
       response = await electron[bridgeMethod](url, { clearChallenges });
     }
   }
 
   return response;
+}
+
+/**
+ * How long a failed interactive solve suppresses further interactive
+ * solves for the same origin (see resolveChallengeOnce).
+ */
+const INTERACTIVE_SOLVE_FAILURE_COOLDOWN_MS = 60000;
+
+// Origin -> shared in-flight interactive solve, and origin ->
+// timestamp (ms) of the last failed interactive solve.
+const inFlightInteractiveSolves = new Map();
+const lastFailedInteractiveSolveAt = new Map();
+
+/**
+ * Ask the main process to clear a challenge, once per origin at a time.
+ *
+ * The main process already dedupes concurrent solves, but its
+ * single-flight ends as soon as a solve finishes — so the many
+ * sequential probes of feed discovery (homepage check, HTML link
+ * validation, common-path guesses, subdomain variations) each
+ * re-triggered a full interactive solve, visibly opening the site in
+ * windows again and again when the challenge would not clear.
+ * Concurrent calls for one origin now share a single solve, and
+ * probes after a failed solve wait out a short cooldown before the
+ * windows are offered again; the challenge response is returned
+ * as-is meanwhile so discovery can move on to its next candidate.
+ * A later user-initiated retry (after the cooldown) solves normally,
+ * and a successful solve clears the failure record.
+ *
+ * @param {object} electron - The preload bridge (window.electron).
+ * @param {string} url - Absolute URL whose challenge should be cleared.
+ * @returns {Promise<{cleared: boolean}>} The shared solve outcome.
+ */
+async function resolveChallengeOnce(electron, url) {
+  let origin = url;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    // Keep the raw URL as the dedupe key for unparsable input.
+  }
+
+  const lastFailedAt = lastFailedInteractiveSolveAt.get(origin);
+  if (lastFailedAt && Date.now() - lastFailedAt < INTERACTIVE_SOLVE_FAILURE_COOLDOWN_MS) {
+    return { cleared: false };
+  }
+
+  if (inFlightInteractiveSolves.has(origin)) {
+    return inFlightInteractiveSolves.get(origin);
+  }
+
+  const job = (async () => {
+    const { cleared } = await electron.resolveFeedChallenge(url).catch(() => ({ cleared: false }));
+    if (cleared) {
+      lastFailedInteractiveSolveAt.delete(origin);
+    } else {
+      lastFailedInteractiveSolveAt.set(origin, Date.now());
+    }
+    return { cleared };
+  })().finally(() => {
+    inFlightInteractiveSolves.delete(origin);
+  });
+  inFlightInteractiveSolves.set(origin, job);
+  return job;
 }
 
 /**

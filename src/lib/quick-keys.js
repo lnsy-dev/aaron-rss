@@ -39,9 +39,12 @@ export function detectKeyboardPlatform(navigatorLike = navigator) {
 /**
  * Shortcut groups shown in the Quick Keys dialog.
  *
+ * Exported so the command panel shortcut map (src/lib/command-shortcuts.js)
+ * can be tested for consistency against the documented set.
+ *
  * @type {Array<{title: string, items: Array<{combo: string, description: string}>}>}
  */
-const QUICK_KEY_GROUPS = [
+export const QUICK_KEY_GROUPS = [
   {
     title: 'Articles',
     items: [

@@ -18,6 +18,7 @@
 @import './styles/db-component.css';
 @import './styles/file-storage-component.css';
 @import './styles/rss-feed-component.css';
+@import './styles/command-panel.css';
 @import './styles/research-topics.css';
 @import './styles/toast.css';
 /* <WASM> */

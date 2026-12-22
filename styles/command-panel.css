@@ -1,0 +1,28 @@
+/**
+ * Command panel key-cap hints
+ *
+ * Supplementary styling for @lnsy/command-panel rows: commands that have a
+ * keyboard shortcut show key caps right of the command name. The panel's
+ * own styles come from the package; this file only adds the shortcut hint.
+ */
+
+/* Shortcut key caps container, pushed to the row's right edge */
+.command-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* Individual key caps, styled like the Quick Keys reference */
+.command-keys kbd {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  line-height: 1;
+  padding: 0.1rem 0.45rem;
+  background-color: var(--secondary-color);
+  border: 1px solid var(--quaternary-color);
+  border-radius: 4px;
+  color: var(--foreground-color);
+}

@@ -110,6 +110,7 @@ import {
   isQuickKeysEvent,
   isDistractionFreeShortcutEvent,
 } from './lib/quick-keys.js';
+import { getCommandKeyLabels } from './lib/command-shortcuts.js';
 import { isYouTubeURL, isYouTubeStream, isYouTubeHostURL, extractYouTubeVideoID, getYouTubeEmbedURL } from './lib/youtube.js';
 import {
   createOriginalSiteEmbed,
@@ -1123,6 +1124,7 @@ class RSSFeedComponent extends DataroomElement {
    * @returns {void}
    */
   initializeCommandPanel() {
+    const platform = detectKeyboardPlatform();
     this.commandPanel = document.createElement('command-panel');
     this.commandPanel.setAttribute('open-keys', 'ctrl+shift+p');
 
@@ -1152,7 +1154,15 @@ class RSSFeedComponent extends DataroomElement {
     ];
 
     for (const command of commands) {
-      this.commandPanel.addCommand(command.name, command.icon, command.action);
+      // Commands with an app-wide keyboard shortcut (see
+      // src/lib/command-shortcuts.js) carry key-cap labels the panel
+      // renders next to the name; the rest show no hint.
+      this.commandPanel.addCommand(
+        command.name,
+        command.icon,
+        command.action,
+        getCommandKeyLabels(command.name, platform)
+      );
     }
 
     this.appendChild(this.commandPanel);

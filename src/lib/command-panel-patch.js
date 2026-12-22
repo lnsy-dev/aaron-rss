@@ -23,6 +23,67 @@ customElements.define = function (name, constructor, options) {
     }
 
     /**
+     * Register a command, optionally carrying key-cap labels for the
+     * keyboard shortcut that triggers it (e.g. ['⌘', 'D'] or
+     * ['Ctrl', 'D']). Labels are rendered right of the command name by
+     * renderCommands(); commands without labels show no hint.
+     *
+     * @param {string} name - Non-empty command name
+     * @param {string} [icon] - Optional icon glyph
+     * @param {Function} callback - Action to run when the command runs
+     * @param {string[]} [keys] - Optional key-cap labels, one per key
+     * @returns {void}
+     */
+    addCommand(name, icon, callback, keys) {
+      if (!Array.isArray(keys) || keys.length === 0) {
+        keys = undefined;
+      }
+      // The base implementation validates name and callback and pushes the
+      // command; add the keys field on top of what it stores. Attach only
+      // when the base actually registered the command, never to an earlier
+      // entry left over from a rejected call.
+      const countBefore = this.commands.length;
+      constructor.prototype.addCommand.call(this, name, icon, callback);
+      if (keys && this.commands.length > countBefore) {
+        this.commands[this.commands.length - 1].keys = keys;
+      }
+    }
+
+    /**
+     * Render the command rows, then decorate each row that belongs to a
+     * command with key-cap labels.
+     *
+     * The base implementation builds one li.command-item per entry of
+     * filteredCommands (or a single li.no-results when the list is empty),
+     * so rows and commands correspond by index whenever there is anything
+     * to decorate.
+     *
+     * @returns {void}
+     */
+    renderCommands() {
+      constructor.prototype.renderCommands.call(this);
+      if (this.filteredCommands.length === 0) {
+        return;
+      }
+      const items = this.commandList.querySelectorAll('li.command-item');
+      this.filteredCommands.forEach((command, index) => {
+        const item = items[index];
+        if (!item || !command.keys || command.keys.length === 0) {
+          return;
+        }
+        const keys = document.createElement('span');
+        keys.className = 'command-keys';
+        for (const label of command.keys) {
+          const key = document.createElement('kbd');
+          key.className = 'command-key';
+          key.textContent = label;
+          keys.appendChild(key);
+        }
+        item.appendChild(keys);
+      });
+    }
+
+    /**
      * The base constructor invokes initialize(). We must not create children
      * here, but we do need a commands array so addCommand() can be called
      * before the element is connected.

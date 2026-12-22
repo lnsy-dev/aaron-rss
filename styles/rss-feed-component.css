@@ -856,6 +856,18 @@ body.distraction-free
 }
 
 /* Manage feeds modal */
+.rss-manage-feed-search {
+  width: 100%;
+  padding: 0.5rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--quaternary-color);
+  border-radius: 4px;
+  font-size: 1rem;
+  background: var(--background-color);
+  color: var(--foreground-color);
+  box-sizing: border-box;
+}
+
 .rss-manage-feed-list {
   display: flex;
   flex-direction: column;

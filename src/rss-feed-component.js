@@ -68,6 +68,7 @@ import {
   ensureFeedSubscribed,
   clearResearchTopicArticles,
 } from './lib/feed-manager.js';
+import { fuzzyFilterByTitle } from './lib/fuzzy-match.js';
 import { showVideoDownloadToast } from './lib/video-download-toast.js';
 import { stopMediaElement, stopMediaPlayback } from './lib/media-cleanup.js';
 import { FFMPEG_INSTALL_URL } from './lib/ffmpeg-notice.js';
@@ -3989,6 +3990,11 @@ class RSSFeedComponent extends DataroomElement {
   /**
    * Render the body of the Manage Feeds modal.
    *
+   * The body is a search input over a filtered feed list: typing fuzzy
+   * matches feed titles (out-of-order characters allowed) and narrows the
+   * list as the user types. Refresh and delete reload the underlying feed
+   * data without losing the current search query.
+   *
    * @param {HTMLElement} body
    * @param {Array<object>} feeds - Full feed data (including read articles).
    * @returns {void}
@@ -4004,14 +4010,68 @@ class RSSFeedComponent extends DataroomElement {
       return;
     }
 
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'rss-manage-feed-search';
+    search.placeholder = 'Search feeds by title…';
+    search.setAttribute('aria-label', 'Filter feeds by title');
+    body.appendChild(search);
+
     const list = document.createElement('div');
     list.className = 'rss-manage-feed-list';
+    body.appendChild(list);
+
+    let currentFeeds = feeds;
+    let query = '';
+
+    const reload = async () => {
+      currentFeeds = await loadAllFeeds();
+      renderList();
+    };
+
+    const renderList = () => {
+      this.renderManageFeedList(list, currentFeeds, query, reload);
+    };
+
+    search.addEventListener('input', () => {
+      query = search.value;
+      renderList();
+    });
+
+    renderList();
+  }
+
+  /**
+   * Render the (filtered) feed list of the Manage Feeds modal.
+   *
+   * @param {HTMLElement} list - Container for the feed items
+   * @param {Array<object>} feeds - Full feed data (including read articles).
+   * @param {string} query - Search query used to fuzzy-filter titles
+   * @param {() => Promise<void>} [reload] - Reload feed data and re-render
+   *   the list (preserving the current search query); defaults to a no-op.
+   * @returns {void}
+   */
+  renderManageFeedList(list, feeds, query = '', reload = null) {
+    list.innerHTML = '';
 
     const sortedFeeds = [...feeds].sort((a, b) => {
       return (a.name || 'Untitled Feed').localeCompare(b.name || 'Untitled Feed');
     });
+    const visibleFeeds = fuzzyFilterByTitle(sortedFeeds, query);
 
-    for (const feed of sortedFeeds) {
+    if (visibleFeeds.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'rss-empty-state';
+      empty.textContent = query
+        ? `No feeds match "${query}".`
+        : 'No feeds to manage.';
+      list.appendChild(empty);
+      return;
+    }
+
+    const reloadFeeds = reload ?? (async () => {});
+
+    for (const feed of visibleFeeds) {
       const item = document.createElement('div');
       item.className = 'rss-manage-feed-item';
 
@@ -4049,8 +4109,7 @@ class RSSFeedComponent extends DataroomElement {
       refreshButton.textContent = 'Refresh';
       refreshButton.addEventListener('click', async () => {
         await this.refreshSingleFeed(feed.feedID);
-        const refreshedFeeds = await loadAllFeeds();
-        this.renderManageFeedsBody(body, refreshedFeeds);
+        await reloadFeeds();
       });
       actions.appendChild(refreshButton);
 
@@ -4059,8 +4118,7 @@ class RSSFeedComponent extends DataroomElement {
       deleteButton.textContent = 'Delete';
       deleteButton.addEventListener('click', () => {
         this.confirmDeleteFeed(feed.feedID, async () => {
-          const remainingFeeds = await loadAllFeeds();
-          this.renderManageFeedsBody(body, remainingFeeds);
+          await reloadFeeds();
         });
       });
       actions.appendChild(deleteButton);
@@ -4068,8 +4126,6 @@ class RSSFeedComponent extends DataroomElement {
       item.appendChild(actions);
       list.appendChild(item);
     }
-
-    body.appendChild(list);
   }
 
   /**

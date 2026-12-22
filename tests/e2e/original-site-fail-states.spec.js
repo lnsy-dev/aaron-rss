@@ -28,6 +28,15 @@ test.describe('original-site fail states fail silently on first load', () => {
     '<pubDate>Mon, 01 Jan 2024 00:00:00 GMT</pubDate>',
     '<description><![CDATA[<p>Stored summary of a page that is gone.</p>]]></description>',
     '</item>',
+    // A second, still-unread article: opening an article marks it read and
+    // the timeline lists unread articles only, so the feed needs a second
+    // row to stay visibly intact after one article was opened.
+    '<item><title>Also Gone Article</title>',
+    '<link>https://gone-publisher.example.com/posts/also-gone</link>',
+    '<guid>gone-2</guid>',
+    '<pubDate>Tue, 02 Jan 2024 00:00:00 GMT</pubDate>',
+    '<description><![CDATA[<p>Stored summary of another page that is gone.</p>]]></description>',
+    '</item>',
     '</channel></rss>',
   ].join('');
 
@@ -77,7 +86,7 @@ test.describe('original-site fail states fail silently on first load', () => {
       .toBe(1);
     await expect
       .poll(async () => component.evaluate((el) => el.feeds[0]?.articles?.length || 0), { timeout: 15000 })
-      .toBe(1);
+      .toBe(2);
     return component;
   }
 
@@ -89,7 +98,7 @@ test.describe('original-site fail states fail silently on first load', () => {
     // Main feed is rendered with its article before anything is opened.
     await expect(page.locator('.rss-article-title strong').first()).toBeVisible();
 
-    await page.locator('.rss-article-title strong').click();
+    await page.locator('.rss-article-title strong').first().click();
     const viewer = page.locator('.rss-article-viewer-overlay');
     await expect(viewer).toBeVisible();
 
@@ -110,28 +119,41 @@ test.describe('original-site fail states fail silently on first load', () => {
 
     const component = await loadAppWithDeadArticle(page);
 
-    await page.locator('.rss-article-title strong').click();
+    await page.locator('.rss-article-title strong').first().click();
     const viewer = page.locator('.rss-article-viewer-overlay');
     await expect(viewer).toBeVisible();
     await expect(viewer.locator('.rss-article-viewer-cached-notice')).toBeVisible({ timeout: 15000 });
 
-    // The dead page also refuses in-app rendering: the embed reports
-    // blocked and the viewer must revert to the article view without
-    // opening a browser window.
+    // The embed can only report a load that cannot be shown in-app (a
+    // network failure under the Electron webview, or a refused frame in
+    // the browser). A 404 that returns a real document is rendered
+    // cross-origin by the sandboxed iframe and cannot be told apart
+    // from any other page, so the refusal is simulated with the embed's
+    // documented `original-embed-blocked` event, like the other specs do.
     await viewer.locator('button', { hasText: 'Open Original' }).click();
     const frame = viewer.locator('.rss-article-viewer-frame');
     await expect(frame).toBeVisible();
 
+    await frame.evaluate((frameEl) => {
+      frameEl.dispatchEvent(
+        new CustomEvent('original-embed-blocked', { detail: { url: 'https://gone-publisher.example.com/posts/gone' } })
+      );
+    });
+
+    // The viewer must revert to the article view without opening a
+    // browser window for the page that cannot be shown.
     await expect(viewer.locator('.rss-article-viewer-body')).toBeVisible({ timeout: 15000 });
     await expect(frame).not.toBeVisible();
 
     const opened = await page.evaluate(() => window.__openedExternalUrls);
     expect(opened).toEqual([]);
     // The main feed is still behind the viewer and usable after closing.
+    // Opening marked this article read (the timeline lists unread
+    // articles), so the feed shows its remaining unread article.
     await page.locator('.rss-article-viewer-close').click();
     await expect(viewer).not.toBeVisible();
     await expect(component).toBeVisible();
-    await expect(page.locator('.rss-article-title strong').first()).toBeVisible();
+    await expect(page.locator('.rss-article-title strong').first()).toBeVisible({ timeout: 15000 });
   });
 
   test('standalone original viewer on a framing-refusing page closes silently back to the feed', async ({ page }) => {
@@ -143,7 +165,7 @@ test.describe('original-site fail states fail silently on first load', () => {
     await component.evaluate((el) => {
       el.feeds[0].openOriginalByDefault = true;
     });
-    await page.locator('.rss-article-title strong').click();
+    await page.locator('.rss-article-title strong').first().click();
 
     const viewer = page.locator('.rss-original-viewer-overlay');
     await expect(viewer).toBeVisible();
@@ -156,10 +178,12 @@ test.describe('original-site fail states fail silently on first load', () => {
       );
     });
 
-    // Fail silently: viewer closes, main feed is back, no window opened.
+    // Fail silently: viewer closes, main feed is back (showing the
+    // remaining unread article — opening marked this one read), no
+    // window opened.
     await expect(viewer).not.toBeVisible();
     await expect(component).toBeVisible();
-    await expect(page.locator('.rss-article-title strong').first()).toBeVisible();
+    await expect(page.locator('.rss-article-title strong').first()).toBeVisible({ timeout: 15000 });
     const opened = await page.evaluate(() => window.__openedExternalUrls);
     expect(opened).toEqual([]);
   });

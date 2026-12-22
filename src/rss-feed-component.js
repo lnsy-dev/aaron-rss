@@ -2925,7 +2925,9 @@ class RSSFeedComponent extends DataroomElement {
    * currently rendered and render a window centered on the target. Used
    * for programmatic jumps to items outside the current window. The top
    * spacer uses the measured average row height, so the jump lands close
-   * to the target; callers scroll the target row into view afterwards.
+   * to the target; the target row is scrolled into view here so a
+   * re-render never leaves the estimated spacer visible as a blank band
+   * above the feed.
    *
    * @param {number} centerIndex - Item index to center the window on.
    * @returns {void}
@@ -2953,6 +2955,16 @@ class RSSFeedComponent extends DataroomElement {
     this._flatAppendItems(
       Math.min(config.flatInitialCount, flat.items.length - start)
     );
+
+    // The spacer height is an estimate, so without an explicit scroll the
+    // page keeps its old position — often the very top after a re-render —
+    // and the feed appears to start behind a huge blank band. Scrolling
+    // the target row into view lands the user on the item the window was
+    // re-centered around.
+    const target = flat.wrappers[centerIndex - flat.start];
+    if (target) {
+      target.scrollIntoView({ block: 'center', behavior: 'auto' });
+    }
   }
 
   /**
@@ -9328,9 +9340,16 @@ class RSSFeedComponent extends DataroomElement {
   /**
    * Re-sort the feed list, scroll to the top, and select the first article.
    *
+   * The selection is dropped before the re-render on purpose: the
+   * windowed render re-centers its window around the selected article,
+   * which materializes a top spacer as tall as everything above it. With
+   * the old selection kept, that spacer would sit above the feed at the
+   * top of the page and read as a huge blank band.
+   *
    * @returns {void}
    */
   _goToTopOfFeed() {
+    this._selectedArticle = null;
     this.feeds = sortFeedsByUnreadCount(this.feeds);
     this.renderFeeds();
     this._selectFirstArticle();

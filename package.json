@@ -28,6 +28,7 @@
     "build:wasm:cpp": "cd src/wasm/cpp && make",
     "convert:synthetic-social-feeds": "node scripts/convert-synthetic-social-feeds.js",
     "test": "playwright test",
+    "test:headed": "sh scripts/e2e-headed.sh",
     "test:ui": "playwright test --ui",
     "test:unit": "vitest run"
   },

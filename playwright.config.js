@@ -15,6 +15,10 @@
  * API (see tests/e2e/file-storage-component.spec.js).
  *
  * First run: npx playwright install chromium
+ *
+ * To watch the tests run in a real browser window on the desktop, use
+ * `npm run test:headed` (resolves the desktop session's display even
+ * when the calling shell has none, e.g. TTY/SSH sessions).
  */
 
 import { defineConfig, devices } from '@playwright/test';

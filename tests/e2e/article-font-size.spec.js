@@ -169,6 +169,67 @@ test.describe('Article font size', () => {
     expect(parseFloat(resetSize)).toBe(parseFloat(defaultSize));
   });
 
+  test('a non-zero step widens and narrows the reading column', async ({ page }) => {
+    const component = page.locator('rss-feed-component');
+
+    // Build the article viewer DOM directly (see the font-size test
+    // above for why the real open path is skipped).
+    await component.evaluate((el) => {
+      const article = {
+        articleID: 'a1',
+        title: 'A readable post',
+        url: 'https://example.com/post-1',
+        read: false,
+      };
+      const feed = { feedID: 'feed-1', url: 'https://example.com/feed.xml', name: 'Example Feed' };
+      const { body } = el.createArticleViewer(article, feed);
+      el.renderArticleViewerContent(body, article, feed, {
+        markdown: '# Heading\n\nSome body text to read.',
+      });
+    });
+
+    const column = page.locator('.rss-article-viewer-body .rss-markdown-content');
+    await expect(column).toBeVisible({ timeout: 15000 });
+
+    /**
+     * Read the reading column's rendered width.
+     *
+     * @returns {Promise<number>} The column's border-box width in px.
+     */
+    const columnWidth = () => column.evaluate((el) => el.getBoundingClientRect().width);
+
+    await component.evaluate((el) => {
+      el.settings.articleFontStep = 0;
+      el._applyArticleFontStep();
+    });
+    const defaultWidth = await columnWidth();
+
+    // Zooming in must widen the column: the 66ch cap is measured
+    // against the element's own (scaled) font, so it grows with the
+    // ctrl+plus steps instead of pinning the text in a narrow column.
+    await component.evaluate((el) => {
+      el.settings.articleFontStep = 2;
+      el._applyArticleFontStep();
+    });
+    const step2Width = await columnWidth();
+    expect(step2Width).toBeGreaterThan(defaultWidth);
+
+    // Zooming out must narrow it again, and the reset restores the
+    // default measure exactly.
+    await component.evaluate((el) => {
+      el.settings.articleFontStep = -2;
+      el._applyArticleFontStep();
+    });
+    const stepMinus2Width = await columnWidth();
+    expect(stepMinus2Width).toBeLessThan(defaultWidth);
+
+    await component.evaluate((el) => {
+      el.settings.articleFontStep = 0;
+      el._applyArticleFontStep();
+    });
+    expect(await columnWidth()).toBe(defaultWidth);
+  });
+
   test('a non-zero step also scales the app chrome (main header)', async ({ page }) => {
     const component = page.locator('rss-feed-component');
 

@@ -1096,6 +1096,13 @@ webview.rss-article-viewer-frame {
 .rss-markdown-content {
   line-height: 1.7;
   color: var(--foreground-color);
+  /* The reading column: 66 characters at the reader's own font size.
+     The article font steps (see the data-article-font-step rules below)
+     scale this element's font-size, and the ch unit resolves against
+     that same font, so the column widens and narrows with
+     ctrl+plus / ctrl+minus. Keep the cap on this same element: a cap
+     measured against an unscaled ancestor font would pin the column
+     while the text grows (the bug the social viewer's root post had). */
   max-width: 66ch;
   margin: 0 auto;
 }
